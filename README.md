@@ -1,45 +1,72 @@
-# Tally MCP — the workout app Claude can write to
+# Tally Workout MCP server
 
-[Tally](https://tallyworkout.app) is a fast, offline-first workout tracker for iOS.
-This is its **first-party remote MCP server**: Claude reads your real training
-history and **writes planned workouts back into the app**. Talk through your
-program in conversation — exercises, sets, progressions — say *"put it in
-Tally,"* open the app, and your week is planned, synced, and ready to log.
+[Tally Workout](https://tallyworkout.app) is a strength-training log with a mobile app.
+This repository is the public home of its remote MCP server. Connect Claude,
+ChatGPT, Codex or any MCP client, and your assistant can read your logged
+workouts and plan your next sessions into the Tally app. You log the sets in
+the app at the gym.
 
-Most fitness MCPs are read-only. Tally's is a full round-trip: plan
-conversationally, log at the gym, and Claude respects your gym-floor edits —
-anything you change in the app is treated as truth and never overwritten.
+- **Server URL:** `https://mcp.tallyworkout.app/api/mcp`
+- **Transport:** Streamable HTTP (no separate SSE endpoint)
+- **Auth:** OAuth 2.1, or an API key from the Tally app
+- **Tools:** 24 (12 read, 12 write)
 
-**Server URL:** `https://mcp.tallyworkout.app/api/mcp`
-**Transport:** Streamable HTTP · **Auth:** OAuth 2.1 (PKCE, dynamic client registration)
-**Cost:** free — bring your own Claude subscription
+## What you need
 
-## Requirements
+- The [Tally mobile app](https://tallyworkout.app) and a Tally account (email, Google or Apple sign-in)
+- An AI assistant that can connect to a remote MCP server
 
-- The free [Tally iOS app](https://apps.apple.com/us/app/tally-workout-app/id6758911546) + a Tally account
-- claude.ai custom connectors require a Claude **Pro or Max** plan
-- Full setup guide with screenshots: [tallyworkout.app/connect](https://tallyworkout.app/connect)
+After you connect, ask your assistant:
 
-## Connect
+> Plan my next week of training and add it to Tally.
 
-### claude.ai (one-time, in a browser)
+Then open the Tally app. The planned days are there, ready to log.
 
-1. Copy the server URL: `https://mcp.tallyworkout.app/api/mcp`
-2. In a browser, open [claude.ai](https://claude.ai) → **Settings → Connectors →
-   Add custom connector**. Name it **Tally**, paste the URL.
-3. Sign in with your Tally account when asked. Then try:
-   *"Plan my next week of training and add it to Tally."*
+## Connect your assistant
 
-Connectors can't be added from Claude's phone app itself; once added in a
-browser they sync to Claude's mobile and desktop apps automatically.
+Step-by-step guides for each assistant: [tallyworkout.app/connect](https://tallyworkout.app/connect)
+
+### Claude (web, desktop and phone)
+
+Open [Tally Workout in the Claude Directory](https://claude.ai/directory/tally-workout),
+click **Connect**, and sign in with your Tally account.
 
 ### Claude Code
 
 ```bash
-claude mcp add --transport http tally https://mcp.tallyworkout.app/api/mcp
+claude mcp add --scope user --transport http tally https://mcp.tallyworkout.app/api/mcp
 ```
 
-### Any MCP client (Streamable HTTP + OAuth 2.1)
+Then run `/mcp` and sign in. On a headless or remote machine, use an
+[API key](#api-keys) instead:
+
+```bash
+claude mcp add --scope user --transport http tally https://mcp.tallyworkout.app/api/mcp \
+  --header "Authorization: Bearer your-key"
+```
+
+### Codex
+
+In the Tally app, create an API key: **Settings → API keys → Create key →
+Codex**. Add this block to `~/.codex/config.toml`, put your key in place of
+`your-key`, and restart Codex:
+
+```toml
+[mcp_servers.tally]
+url = "https://mcp.tallyworkout.app/api/mcp"
+http_headers = { "Authorization" = "Bearer your-key" }
+```
+
+### ChatGPT
+
+ChatGPT connects to custom MCP servers on some plans only. Pro can read your
+training. Business, Enterprise and Edu, with developer mode on, can also plan.
+Steps: [tallyworkout.app/connect/chatgpt](https://tallyworkout.app/connect/chatgpt)
+
+### Other MCP clients
+
+A client with OAuth support needs only the server URL. It registers itself and
+opens Tally's sign-in page.
 
 ```json
 {
@@ -52,33 +79,88 @@ claude mcp add --transport http tally https://mcp.tallyworkout.app/api/mcp
 }
 ```
 
+A client that takes a token instead (for example Hark or Perplexity) uses an
+[API key](#api-keys). Send it on every request as
+`Authorization: Bearer tally_ct_…`.
+
+## API keys
+
+Create a key in the Tally app under **Settings → API keys**. Each key has one
+access level:
+
+| Access | What the assistant can do |
+|---|---|
+| Read only | Use the read tools |
+| Read and plan | Everything except logging or changing finished workouts |
+| Full access | Everything, including logging and changing finished workouts |
+
+Keys do not expire. Revoke a key in the same screen. An OAuth connection can
+use every tool.
+
 ## Tools
 
-| Tool | Access | What it does |
-|---|---|---|
-| `get_training_context` | read | Training snapshot: recent sessions, streaks, patterns — grounds programming advice in what you actually did |
-| `get_workout_history` | read | Completed workout history (sets, reps, weights) over a date range |
-| `get_planned_workout` | read | Read a planned day (for read-modify-write edits) |
-| `search_exercises` | read | Search Tally's exercise library (800+ movements) |
-| `plan_workout_day` | write | Create or replace one planned day |
-| `plan_workout_range` | write | Plan a multi-day range — whole weeks or blocks in one call |
+### Read
 
-All tools carry MCP annotations (`readOnlyHint` / `destructiveHint`). Writes
-never touch days you've edited in the app (`user_modified` protection), and
-every write is stamped with a batch id for auditability.
+| Tool | What it returns |
+|---|---|
+| `get_training_context` | Planned days from today, the weight unit and, on request, recent workouts |
+| `get_workout_history` | Logged workouts, newest first, set by set |
+| `get_workout` | One finished workout by its id, set by set |
+| `get_workout_versions` | The restorable versions of one finished workout, also a deleted one |
+| `get_exercise_progress` | Progress for up to 10 exercises over the last 365 days, with top sets and estimated 1RM |
+| `get_training_summary` | Weekly totals for 1 to 12 weeks: workouts, sets, volume, sets per muscle, and missed or skipped planned days |
+| `get_planned_workout` | One planned day in full, with its version |
+| `get_saved_workouts` | The user's saved and favorite workouts from the app |
+| `search_exercises` | Matches for exercise names in the user's recent exercises and the Tally library |
+| `get_exercise` | One exercise in full: library details and instructions, or a custom exercise as last used |
+| `get_programs` | The training programs on Tally's shelf, with level, days a week and equipment |
+| `get_program` | One program: its notes and its weeks |
 
-## Privacy & security
+### Write
 
-- OAuth 2.1 with PKCE; access is scoped to **your** Tally account and revocable
-  anytime from Claude's connector settings.
-- Server-side analytics record tool names and timing only — never workout content.
-- Privacy policy: [mcp.tallyworkout.app/privacy](https://mcp.tallyworkout.app/privacy)
+| Tool | What it does |
+|---|---|
+| `plan_workout_day` | Creates or replaces one planned day |
+| `plan_workout_range` | Creates or replaces up to 31 planned days in one call |
+| `update_planned_workout` | Adds, removes or changes exercises in one planned day |
+| `move_planned_workout` | Moves a planned day to an empty date |
+| `skip_planned_workout` | Marks a planned day as skipped, or restores it |
+| `delete_planned_workout` | Removes a planned day and returns it, so it can be put back |
+| `update_reminders` | Turns training-day reminders on or off, or changes their time |
+| `log_workout` | Logs a finished workout (Full access) |
+| `update_workout` | Changes a finished workout; the earlier version stays restorable for 7 days (Full access) |
+| `delete_workout` | Deletes a finished workout; restorable for 7 days (Full access) |
+| `restore_workout` | Brings back an earlier version of a finished workout (Full access) |
+| `send_feedback` | Sends a message from the user to the Tally team, up to 5 a day |
 
-## About this repo
+The server also offers one prompt, `weekly-review`: review the last 7 days of
+training, then plan next week. Claude Code lists it as a slash command.
 
-The server implementation lives in Tally's backend (closed source); this repo is
-the connector's public home — docs, config snippets, and the
-[issue tracker](../../issues) for bug reports and tool requests.
+## How the server protects your data
 
-Built by [Vegh Labs LLC](https://tallyworkout.app). Not affiliated with or
-endorsed by Anthropic; Claude is a trademark of Anthropic, PBC.
+- **Days you made in the app are protected.** The plan, update, move and delete
+  tools skip a day you built or edited in the app, unless you ask the
+  assistant to change it.
+- **Edits check the version.** If a day changed after the assistant read it,
+  nothing is written and the assistant gets a conflict.
+- **Finished workouts can be restored.** Only four tools change them, and each
+  change can be undone for 7 days, also a delete.
+- **Each connection reaches one account.** To end access, disconnect Tally in
+  your assistant or revoke the API key in the app.
+
+Full rules for people who build MCP clients:
+[tallyworkout.app/connect/mcp](https://tallyworkout.app/connect/mcp).
+A plain-text brief for agents: [mcp.tallyworkout.app/llms.txt](https://mcp.tallyworkout.app/llms.txt).
+
+Privacy policy: [mcp.tallyworkout.app/privacy](https://mcp.tallyworkout.app/privacy).
+To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## About this repository
+
+The server runs in Tally's backend, which is closed source. This repository
+holds the public docs. Report bugs or ask for a tool in [Issues](../../issues),
+or email support@tallyworkout.app.
+
+Built by Vegh Labs LLC. Tally is not affiliated with Anthropic or OpenAI.
+Claude is a trademark of Anthropic, PBC. ChatGPT and Codex are trademarks of
+OpenAI.
