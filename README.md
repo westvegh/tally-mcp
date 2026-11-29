@@ -9,7 +9,7 @@ the app at the gym.
 - **Server URL:** `https://mcp.tallyworkout.app/api/mcp`
 - **Transport:** Streamable HTTP (no separate SSE endpoint)
 - **Auth:** OAuth 2.1, or an API key from the Tally app
-- **Tools:** 24 (12 read, 12 write)
+- **Tools:** 25 (12 read, 13 write)
 
 ## What you need
 
@@ -127,6 +127,7 @@ use every tool.
 | `skip_planned_workout` | Marks a planned day as skipped, or restores it |
 | `delete_planned_workout` | Removes a planned day and returns it, so it can be put back |
 | `update_reminders` | Turns training-day reminders on or off, or changes their time |
+| `update_max` | Updates a lifter's max and recalculates weights for future planned sets that use it |
 | `log_workout` | Logs a finished workout (Full access) |
 | `update_workout` | Changes a finished workout; the earlier version stays restorable for 7 days (Full access) |
 | `delete_workout` | Deletes a finished workout; restorable for 7 days (Full access) |
